@@ -841,14 +841,17 @@ const APRA=[['sa','Approche standard',0],['firb','F-IRB',2],['airb','A-IRB',3]];
 const APRK=[['irba_sh','Part des RWA de crédit en A-IRB'],['irbf_sh','Part des RWA de crédit en F-IRB'],['apr_ovs_sa','Part des RWA de crédit en approche standard']];
 // seuils de lecture des transitions, en points de part des RWA de crédit entre les deux trimestres comparés
 const APR_T1=0.05,APR_T2=0.02;
-S.apc=S.apc||'all';S.apt=S.apt||'e';S.apm=S.apm||'es';S.apk=S.apk||'irba_sh';
+S.apc=S.apc||'all';S.apt=S.apt||'e';S.atc=S.atc||'all';S.apm=S.apm||'es';S.apk=S.apk||'irba_sh';
 const aprFocus=()=>S.ref!=null?B[S.ref]:(B.find(b=>b.short==='BNP Paribas')||B[0]);
 const aprPP=(k,b,p)=>{const v=val(k,b,p);return v==null?'n.d.':nf(v*100,1)+' %'};
 const aprD=d=>(d>=0?'+':'−')+nf(Math.abs(d)*100,1)+' pt';
 // mesure des transitions : expositions (EAD, CR4 + CR6, semestriel) ou RWA (OV1, trimestriel)
-const APRT={e:{k3:['apr_esh_sa','apr_esh_firb','apr_esh_airb'],amt:'irba_exp',nm:'expositions',lab:'EAD'},r:{k3:['apr_ovs_sa','irbf_sh','irba_sh'],amt:'apr_ovr_airb',nm:'RWA de crédit',lab:'RWA'}};
-function aprTrans(b,p0,p1,md){
-  const T=APRT[md],k3=T.k3;if(k3.some(k=>val(k,b,p0)==null||val(k,b,p1)==null))return null;
+const APRT={e:{k3:['apr_esh_sa','apr_esh_firb','apr_esh_airb'],amt:'irba_exp',nm:'expositions',lab:'EAD',q:false,src:'CR4 et CR6, dépôts semestriels'},r:{k3:['apr_ovs_sa','irbf_sh','irba_sh'],amt:'apr_ovr_airb',nm:'RWA de crédit',lab:'RWA',q:true,src:'OV1, trimestriel'}};
+// par classe d'exposition : parts et montants de la vue par classe (CR4 + CR6, dépôts semestriels), en expositions ou en RWA
+const aprTT=(md,cl)=>cl==='all'?APRT[md]:{k3:['sa','firb','airb'].map(a=>`apr_${md==='e'?'es':'rs'}_${a}_${cl}`),amt:`apr_${md==='e'?'e':'r'}_airb_${cl}`,
+  nm:`${md==='e'?'expositions':'RWA'} « ${APRC.find(x=>x[0]===cl)[1].toLowerCase()} »`,lab:md==='e'?'EAD':'RWA',q:false,src:'CR4 et CR6 par classe, dépôts semestriels'};
+function aprTrans(b,p0,p1,T){
+  const k3=T.k3;if(k3.some(k=>val(k,b,p0)==null||val(k,b,p1)==null))return null;
   const [dS,dF,dA]=k3.map(k=>val(k,b,p1)-val(k,b,p0));let t,c='';
   if(dA<=-APR_T1){t=dF>=dS?'Transition → F-IRB':'Transition → standard';c='warn'}
   else if(dA<=-APR_T2)t='Recul modéré de l’A-IRB';else if(dA>=APR_T2)t='Hausse de l’A-IRB';else t='Stable';
@@ -860,7 +863,7 @@ function viewApproches(){
   const pc=perSel(pa),p=S.per;
   const pes=P.map((_,i)=>i).filter(i=>sel().some(b=>val('apr_esh_sa',b.id,i)!=null)),pe=pes.filter(i=>i<=p).pop()??pes[pes.length-1];
   // transitions : dates propres à la mesure (semestres pour les expositions, trimestres pour les RWA), mémorisées séparément
-  if(S.apt==='e'&&pes.length<2)S.apt='r';const md=S.apt,T=APRT[md],pt=md==='e'?pes:pa,k0=md==='e'?'ae0':'ap0',k1=md==='e'?'ae1':'ap1';
+  if(S.apt==='e'&&pes.length<2)S.apt='r';const md=S.apt;if(!APRC.some(x=>x[0]===S.atc))S.atc='all';const T=aprTT(md,S.atc),pt=P.map((_,i)=>i).filter(i=>sel().some(b=>val(T.k3[0],b.id,i)!=null));if(!pt.length)pt.push(...(T.q?pa:pes));const k0=T.q?'ap0':'ae0',k1=T.q?'ap1':'ae1';S._apq=T.q;
   if(S[k0]==null||!pt.includes(S[k0]))S[k0]=pt[0];if(S[k1]==null||!pt.includes(S[k1]))S[k1]=pt[pt.length-1];
   if(S[k0]>S[k1])[S[k0],S[k1]]=[S[k1],S[k0]];const p0=S[k0],p1=S[k1];
   const f=aprFocus(),dmc=LC(),c=APRC.find(x=>x[0]===S.apc)||APRC[0],m=S.apm==='rs'?'rs':'es';
@@ -868,7 +871,7 @@ function viewApproches(){
   const opt=(id,arr,cur)=>`<select id="${id}">${arr.map(([k,l])=>`<option value="${k}" ${String(k)===String(cur)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
   const qs=pt.map(i=>[i,qlab(i)]);
   const ctl=`<div class="ctl">${pc}<span class="note" style="margin:0">Date appliquée aux quatre blocs qui suivent (jusqu’au positionnement) ; les transitions et l’évolution ont leurs propres sélecteurs, plus bas.</span></div>`;
-  const ctlT=`<div class="ctl"><label>Mesure${opt('apt',pes.length>1?[['e','expositions (EAD)'],['r','RWA']]:[['r','RWA']],md)}</label><label>du${opt('ap0',qs,p0)}</label><label>au${opt('ap1',qs,p1)}</label></div>`;
+  const ctlT=`<div class="ctl"><label>Classe d’exposition${opt('atc',APRC,S.atc)}</label><label>Mesure${opt('apt',pes.length>1?[['e','expositions (EAD)'],['r','RWA']]:[['r','RWA']],md)}</label><label>du${opt('ap0',qs,p0)}</label><label>au${opt('ap1',qs,p1)}</label></div>`;
   // 1. RWA par approche (OV1)
   APRW.forEach(([k])=>sel().forEach(b=>dmc.m(k,b.id,p)));sel().forEach(b=>{dmc.m('ov1_0010',b.id,p);['sa','firb','airb','slot'].forEach(a=>dmc.m('apr_ovr_'+a,b.id,p))});
   const lf=val('irba_sh',f.id,p)!=null?f:null;
@@ -879,7 +882,7 @@ function viewApproches(){
   const lfe=pe!=null&&val('apr_esh_airb',f.id,pe)!=null&&val('irba_sh',f.id,pe)!=null?f:null;
   const e2=lfe?LP(`Au ${qlab(pe)}, ${aprPP('apr_esh_airb',lfe.id,pe)} des expositions de crédit de ${esc(lfe.short)} sont en A-IRB, contre ${aprPP('irba_sh',lfe.id,pe)} de ses RWA de crédit. Un écart entre ces deux parts vient de la densité : un portefeuille A-IRB peu dense (immobilier résidentiel, grandes entreprises bien notées) pèse plus en exposition qu’en RWA.`,S.ref!=null?'banque de référence':'banque étudiée par défaut'):'';
   // 3. Transitions entre deux trimestres
-  const tr=sel().map(b=>({b,t:aprTrans(b.id,p0,p1,md)})).filter(r=>r.t),trMiss=sel().filter(b=>!tr.some(r=>r.b.id===b.id)).map(b=>b.short);
+  const tr=sel().map(b=>({b,t:aprTrans(b.id,p0,p1,T)})).filter(r=>r.t),trMiss=sel().filter(b=>!tr.some(r=>r.b.id===b.id)).map(b=>b.short);
   tr.forEach(r=>[...T.k3,T.amt].forEach(k=>{dmc.m(k,r.b.id,p0);dmc.m(k,r.b.id,p1)}));
   const thead=['Banque',`A-IRB ${qlab(p0)}`,`A-IRB ${qlab(p1)}`,'Écart A-IRB','Écart F-IRB','Écart standard',`${T.lab} A-IRB (montant)`,'Lecture'];
   const trows=tr.map(({b,t})=>[b.short,aprPP(T.k3[2],b.id,p0),aprPP(T.k3[2],b.id,p1),aprD(t.dA),aprD(t.dF),aprD(t.dS),t.ra==null?'n.d.':(t.ra>=0?'+':'−')+nf(Math.abs(t.ra)*100,0)+' %',t.t]);
@@ -913,11 +916,11 @@ function viewApproches(){
   <section class="card"><div class="hd"><h2>Répartition des expositions de crédit par approche</h2><span>${pe!=null?qlab(pe):'n.d.'} · dépôts semestriels (CR4 et CR6) · à droite : exposition totale</span></div>${pe!=null?`${legendG(APRE)}<div class="chart" id="c0b"></div>${missE.length?`<p class="note">Non disponible au ${qlab(pe)} (dépôt CR6 absent ou ne recoupant pas OV1) : ${esc(missE.join(', '))}.</p>`:''}${e2}`:'<p class="note">Aucune exposition par approche disponible pour cette sélection.</p>'}</section>
   <section class="card"><div class="hd"><h2>Par classe d’exposition : standard, F-IRB et A-IRB</h2><span>${pe!=null?qlab(pe):'n.d.'} · dépôts semestriels (CR4 et CR6)</span></div><div class="ctl"><label>Classe d’exposition${opt('apc',APRC,c[0])}</label><label>Mesure${opt('apm',[['es','Part des expositions'],['rs','Part des RWA']],m)}</label></div>${pe!=null?`${legendG(ce)}<div class="chart" id="c0c"></div>${e4}${hd?`<h3 style="margin-top:14px">Densité des RWA par approche</h3>${hd.html}`:''}`:'<p class="note">Aucune donnée par classe pour cette sélection.</p>'}</section>
   <section class="card"><div class="hd"><h2>Positionnement de ${esc(f.short)}</h2><span>${S.ref!=null?'banque de référence':'banque étudiée par défaut ; choisissez une banque de référence en haut de page pour en changer'} · parmi les banques sélectionnées</span></div>${ptab}</section>
-  <section class="card"><div class="hd"><h2>Qui a engagé une transition vers la F-IRB ou le standard ?</h2><span>${qlab(p0)} → ${qlab(p1)} · écarts de part des ${md==='e'?'expositions (CR4 et CR6, dépôts semestriels)':'RWA de crédit (OV1)'}</span></div>${ctlT}${ttab}${trMiss.length?`<p class="note">Non disponible aux deux dates : ${esc(trMiss.join(', '))}.</p>`:''}<p class="note">Lecture : « Transition → F-IRB » ou « Transition → standard » quand la part de l’A-IRB recule d’au moins ${nf(APR_T1*100,0)} points sur la période, orientée vers l’approche (F-IRB ou standard) dont la part progresse le plus ; « recul modéré » entre ${nf(APR_T2*100,0)} et ${nf(APR_T1*100,0)} points. Seuils indicatifs, à confirmer par les publications des banques (rapports Pilier 3, présentations des résultats).</p>${e3}</section>
+  <section class="card"><div class="hd"><h2>Qui a engagé une transition vers la F-IRB ou le standard ?</h2><span>${qlab(p0)} → ${qlab(p1)} · écarts de part des ${T.nm} (${T.src})</span></div>${ctlT}${ttab}${trMiss.length?`<p class="note">Non disponible aux deux dates : ${esc(trMiss.join(', '))}.</p>`:''}<p class="note">Lecture : « Transition → F-IRB » ou « Transition → standard » quand la part de l’A-IRB recule d’au moins ${nf(APR_T1*100,0)} points sur la période, orientée vers l’approche (F-IRB ou standard) dont la part progresse le plus ; « recul modéré » entre ${nf(APR_T2*100,0)} et ${nf(APR_T1*100,0)} points. Seuils indicatifs, à confirmer par les publications des banques (rapports Pilier 3, présentations des résultats).</p>${e3}</section>
   <section class="card"><div class="hd"><h2>Évolution trimestre par trimestre</h2><span>part des RWA de crédit (OV1)</span></div><div class="ctl"><label>Indicateur${opt('apk',APRK,S.apk)}</label></div><div class="chart" id="c3"></div></section>
   ${note}${dmCard({table:{head:thead,rows:trows},lines:dmc.a})}`
 }
-$('#main').addEventListener('change',e=>{const id=e.target.id;if(!['ap0','ap1','apc','apm','apk','apt'].includes(id))return;if(id==='ap0'||id==='ap1')S[(S.apt==='e'?'ae':'ap')+id[2]]=+e.target.value;else S[id]=e.target.value;render()});
+$('#main').addEventListener('change',e=>{const id=e.target.id;if(!['ap0','ap1','apc','apm','apk','apt','atc'].includes(id))return;if(id==='ap0'||id==='ap1')S[(S._apq?'ap':'ae')+id[2]]=+e.target.value;else S[id]=e.target.value;render()});
 /* ---------- fiche banque ---------- */
 const AX=[['Solvabilité',[['cet1_ratio','Ratio CET1'],['m_cet1','Marge CET1 au-dessus du seuil MDA'],['leverage','Ratio de levier'],['m_lev','Marge sur l’exigence de levier']]],
  ['Liquidité',[['lcr','LCR'],['nsfr','NSFR']]],
@@ -2173,7 +2176,7 @@ dd('approches',/^apr_d_(sa|firb|airb)_(sov|inst|corp|ret|all)$/,{d:k=>`Densité 
  f:k=>`RWA ÷ exposition de la classe dans l’approche. Correspondance : ${APRCS[aprCl(k)]}.`,
  x:'Une densité de 40 % : 100 € d’exposition génèrent 40 € de RWA, soit environ 5 € de CET1 pour un ratio de 13 %.'});
 LEX.push(['approches','Approches de calcul des RWA','Répartition des RWA et des expositions de crédit entre l’approche standard, la F-IRB et l’A-IRB : au total chaque trimestre (OV1), en exposition et par classe chaque semestre (CR4 et CR6), avec les transitions entre deux trimestres et le positionnement d’une banque.',[
- ['Transition → F-IRB, transition → standard','Recul d’au moins 5 points de la part de l’A-IRB entre les deux dates comparées, mesurée en expositions (EAD, CR4 + CR6, dépôts semestriels ; mesure par défaut) ou en RWA de crédit (OV1, trimestriel), orienté vers l’approche (F-IRB ou standard) dont la part progresse le plus. Entre 2 et 5 points : recul modéré.','Part A-IRB d’arrivée − part A-IRB de départ : exposition A-IRB de CR6 ÷ expositions standard, F-IRB et A-IRB (CR4 + CR6), ou OV1 ligne 5 ÷ ligne 1.'],
+ ['Transition → F-IRB, transition → standard','Recul d’au moins 5 points de la part de l’A-IRB entre les deux dates comparées, mesurée en expositions (EAD, CR4 + CR6, dépôts semestriels ; mesure par défaut) ou en RWA de crédit (OV1, trimestriel), au total ou pour une classe d’exposition (parts de la vue par classe, dépôts semestriels), orienté vers l’approche (F-IRB ou standard) dont la part progresse le plus. Entre 2 et 5 points : recul modéré.','Part A-IRB d’arrivée − part A-IRB de départ : exposition A-IRB de CR6 ÷ expositions standard, F-IRB et A-IRB (CR4 + CR6), ou OV1 ligne 5 ÷ ligne 1.'],
  ['EAD ou RWA A-IRB (montant)','Variation du montant en A-IRB (exposition de CR6 ou RWA d’OV1) sur la période : distingue un vrai recul de l’A-IRB d’un effet de dilution par la croissance des autres portefeuilles.','Montant A-IRB d’arrivée ÷ montant A-IRB de départ − 1 (CR6 colonne d, ou OV1 ligne 5).'],
  ['Correspondance des classes','Les classes de l’approche standard (CR4) et de l’approche interne (CR6) ne sont pas découpées de la même façon : la vue par classe rapproche quatre grandes classes.','Entreprises : CR4 lignes 6, 9.3 à 9.5 ; clientèle de détail et immobilier résidentiel : CR4 lignes 8, 9.1 et 9.2 ; établissements : ligne 4 ; administrations centrales : ligne 1.']]]);
 /* ---------- Titrisation : onglet SEC1 (benchmark de la titrisation originée avec transfert de risque, rapportée aux prêts de CR1) ---------- */
